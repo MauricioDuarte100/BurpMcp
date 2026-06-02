@@ -30,6 +30,10 @@ class TargetValidationTest {
         assertTrue(isValidTarget("*.api.test.org"))
         assertTrue(isValidTarget("*.co.uk"))
 
+        // URL prefixes
+        assertTrue(isValidTarget("https://example.com/api"))
+        assertTrue(isValidTarget("http://localhost:8080/admin"))
+
         // IPv6 formats
         assertTrue(isValidTarget("::1"))
         assertTrue(isValidTarget("2001:db8::1"))
@@ -52,6 +56,8 @@ class TargetValidationTest {
         assertFalse(isValidTarget("example.com:abc"))
         assertFalse(isValidTarget("example.com:0"))
         assertFalse(isValidTarget("example.com:65536"))
+        assertFalse(isValidTarget("https://"))
+        assertFalse(isValidTarget("ftp://example.com/test"))
 
         // Control characters
         assertFalse(isValidTarget("example\tcom"))

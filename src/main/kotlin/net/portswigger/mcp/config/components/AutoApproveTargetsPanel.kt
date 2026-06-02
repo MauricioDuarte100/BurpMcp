@@ -40,13 +40,13 @@ class AutoApproveTargetsPanel(private val config: McpConfig) : JPanel() {
         add(Design.createSectionLabel("Auto-Approved HTTP Targets"))
         add(Box.createVerticalStrut(Design.Spacing.MD))
 
-        val descLabel = JLabel("Specify domains and hosts that can be accessed without approval.").apply {
+        val descLabel = JLabel("Specify hosts or URL prefixes that can be accessed without approval.").apply {
             alignmentX = LEFT_ALIGNMENT
             font = Design.Typography.bodyMedium
             foreground = Design.Colors.onSurfaceVariant
             border = BorderFactory.createEmptyBorder(0, 0, Design.Spacing.SM, 0)
         }
-        val examplesLabel = JLabel("Examples: example.com, localhost:8080, *.api.com").apply {
+        val examplesLabel = JLabel("Examples: example.com, localhost:8080, *.api.com, https://api.example.com/v1").apply {
             alignmentX = LEFT_ALIGNMENT
             font = Design.Typography.labelMedium
             foreground = Design.Colors.onSurfaceVariant
@@ -223,7 +223,7 @@ class AutoApproveTargetsPanel(private val config: McpConfig) : JPanel() {
             addActionListener {
                 val input = Dialogs.showInputDialog(
                     findBurpFrame(),
-                    "Enter target (hostname or hostname:port):\nExamples: example.com, localhost:8080, *.api.com"
+                    "Enter target (hostname, hostname:port, wildcard, or URL prefix):\nExamples: example.com, localhost:8080, *.api.com, https://api.example.com/v1"
                 )
 
                 if (!input.isNullOrBlank()) {
@@ -233,7 +233,7 @@ class AutoApproveTargetsPanel(private val config: McpConfig) : JPanel() {
                     } else {
                         Dialogs.showMessageDialog(
                             findBurpFrame(),
-                            "Invalid target format. Use hostname, IP address, hostname:port, or wildcard (*.domain)",
+                            "Invalid target format. Use hostname, IP address, hostname:port, wildcard (*.domain), or URL prefix.",
                             ERROR_MESSAGE
                         )
                     }

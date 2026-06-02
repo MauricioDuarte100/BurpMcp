@@ -25,7 +25,7 @@ interface Provider {
 class ClaudeDesktopProvider(private val logging: Logging, private val proxyJarManager: ProxyJarManager) : Provider {
 
     private val claudeConfigFileName = "claude_desktop_config.json"
-    private val serverName = "burp"
+    private val serverName = "burpmcp"
 
     override val name = "Claude Desktop"
     override val installButtonText = "Install to $name"
@@ -42,7 +42,7 @@ class ClaudeDesktopProvider(private val logging: Logging, private val proxyJarMa
         logging.logToOutput("Using Java from: $javaPath")
 
         val sseUrl = "http://${config.host}:${config.port}"
-        val burpServerConfig = buildJsonObject {
+        val burpMcpServerConfig = buildJsonObject {
             put("command", JsonPrimitive(javaPath))
             put("args", buildJsonArray {
                 add(JsonPrimitive("-jar"))
@@ -53,7 +53,7 @@ class ClaudeDesktopProvider(private val logging: Logging, private val proxyJarMa
         }
 
         val mcpServers = content["mcpServers"]?.jsonObject?.toMutableMap() ?: mutableMapOf()
-        mcpServers[serverName] = burpServerConfig
+        mcpServers[serverName] = burpMcpServerConfig
         content["mcpServers"] = JsonObject(mcpServers)
 
         val json = Json {
@@ -62,7 +62,7 @@ class ClaudeDesktopProvider(private val logging: Logging, private val proxyJarMa
         }
         path.writeText(json.encodeToString(JsonObject.serializer(), JsonObject(content)))
 
-        logging.logToOutput("Installed Burp MCP Server to Claude Desktop config")
+        logging.logToOutput("Installed BurpMcp to Claude Desktop config")
 
         return "Installation successful. Please restart $name if it is currently running."
     }

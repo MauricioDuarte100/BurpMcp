@@ -94,6 +94,13 @@ class ServerConfigurationPanel(
             config.filterConfigCredentials
         ) { config.filterConfigCredentials = it }
         add(filterConfigCredentialsCheckBox)
+        add(createVerticalStrut(Design.Spacing.MD))
+
+        val onlyReturnInScopeHistoryCheckBox = createStandardCheckBox(
+            "Only return in-scope proxy HTTP history", config.onlyReturnInScopeHistory
+        ) { config.onlyReturnInScopeHistory = it }
+        add(onlyReturnInScopeHistoryCheckBox)
+        add(createVerticalStrut(Design.Spacing.MD))
 
         add(validationErrorLabel)
     }

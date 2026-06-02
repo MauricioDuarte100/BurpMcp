@@ -1,7 +1,7 @@
 <p>
-	Integrates Burp Suite with AI clients using the Model Context Protocol (MCP). This extension exposes Burp
-	functionality through an MCP server, enabling AI assistants to perform security testing tasks, analyze traffic, and
-	interact with Burp tools programmatically.
+	BurpMcp connects Burp Suite to AI clients over the Model Context Protocol (MCP). It is geared toward bug bounty and
+	web pentesting workflows, exposing Burp traffic, replay, verification and collaborator capabilities in a way that is
+	more useful for offensive triage.
 </p>
 
 <p>
@@ -18,6 +18,9 @@
 <ul>
 	<li>Send HTTP/1.1 and HTTP/2 requests directly from AI clients with security controls</li>
 	<li>Access and filter proxy history (HTTP and WebSocket) with regex support</li>
+	<li>Summarize HTTP history into endpoint inventory grouped by route and host</li>
+	<li>Analyze captured traffic for IDOR, auth, CORS, cache, debug, secrets, SSRF and input-surface candidates</li>
+	<li>Replay captured requests and generate targeted verification requests from proxy history</li>
 	<li>Generate and poll Burp Collaborator payloads for out-of-band testing (Professional only)</li>
 	<li>Create Repeater tabs and send requests to Intruder</li>
 	<li>Export and modify project and user configuration via JSON</li>
@@ -37,5 +40,4 @@
 		server.</li>
 	<li>Interact with Burp through your AI client using the available MCP tools.</li>
 </ol>
-
-<p><br>Copyright &copy; 2025-2026 PortSwigger Ltd.</p>
+<p><br>Maintained as BurpMcp by Mauricio Duarte.</p>

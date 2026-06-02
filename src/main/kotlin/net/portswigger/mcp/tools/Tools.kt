@@ -115,11 +115,29 @@ private fun normalizePrelude(prelude: String): String = prelude
     .replace("\r", "")          // Actual CR → remove
     .replace("\n", "\r\n")      // All LF → proper CRLF
 
+private fun extractHttp1Path(content: String): String? {
+    val line = normalizeHttpContent(content).lineSequence().firstOrNull()?.trim() ?: return null
+    val parts = line.split(" ")
+    return if (parts.size >= 2) parts[1] else null
+}
+
+private fun extractHttp2Path(pseudoHeaders: Map<String, String>): String? {
+    return pseudoHeaders[":path"] ?: pseudoHeaders["path"]
+}
+
 fun Server.registerTools(api: MontoyaApi, config: McpConfig) {
 
     mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response.") {
         val allowed = runBlocking {
-            HttpRequestSecurity.checkHttpRequestPermission(targetHostname, targetPort, config, content, api)
+            HttpRequestSecurity.checkHttpRequestPermission(
+                targetHostname,
+                targetPort,
+                config,
+                content,
+                api,
+                usesHttps,
+                extractHttp1Path(content)
+            )
         }
         if (!allowed) {
             api.logging().logToOutput("MCP HTTP request denied: $targetHostname:$targetPort")
@@ -152,7 +170,15 @@ fun Server.registerTools(api: MontoyaApi, config: McpConfig) {
         }
 
         val allowed = runBlocking {
-            HttpRequestSecurity.checkHttpRequestPermission(targetHostname, targetPort, config, http2RequestDisplay, api)
+            HttpRequestSecurity.checkHttpRequestPermission(
+                targetHostname,
+                targetPort,
+                config,
+                http2RequestDisplay,
+                api,
+                usesHttps,
+                extractHttp2Path(pseudoHeaders)
+            )
         }
         if (!allowed) {
             api.logging().logToOutput("MCP HTTP request denied: $targetHostname:$targetPort")
@@ -312,7 +338,17 @@ fun Server.registerTools(api: MontoyaApi, config: McpConfig) {
             return@mcpPaginatedTool sequenceOf("HTTP history access denied by Burp Suite")
         }
 
-        api.proxy().history().asSequence().map { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
+        val history = api.proxy().history()
+        val filtered = if (config.onlyReturnInScopeHistory) {
+            history.filter { item ->
+                val req = item.request()
+                req != null && api.scope().isInScope(req.url())
+            }
+        } else {
+            history
+        }
+
+        filtered.asSequence().map { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
     }
 
     mcpPaginatedTool<GetProxyHttpHistoryRegex>("Displays items matching a specified regex within the proxy HTTP history") {
@@ -324,8 +360,179 @@ fun Server.registerTools(api: MontoyaApi, config: McpConfig) {
         }
 
         val compiledRegex = Pattern.compile(regex)
-        api.proxy().history { it.contains(compiledRegex) }.asSequence()
+        val history = api.proxy().history { it.contains(compiledRegex) }
+        val filtered = if (config.onlyReturnInScopeHistory) {
+            history.filter { item ->
+                val req = item.request()
+                req != null && api.scope().isInScope(req.url())
+            }
+        } else {
+            history
+        }
+
+        filtered.asSequence()
             .map { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
+    }
+
+    mcpTool<SummarizeHttpHistory>(
+        "Summarizes proxy HTTP history into endpoint inventory grouped by route or as individual items."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history summary")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entries = getFilteredHistory(api, config, inScopeOnly)
+            .asSequence()
+            .mapNotNull { it.toHistoryEntry(api) }
+            .drop(offset)
+            .take(count)
+            .toList()
+        toPrettyJson(summarizeHistory(entries, groupByRoute))
+    }
+
+    mcpTool<AnalyzeHttpHistory>(
+        "Analyzes proxy HTTP history for candidate auth, IDOR, CORS, cache, secrets, SSRF and input-surface findings."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history analysis")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entries = getFilteredHistory(api, config, inScopeOnly)
+            .asSequence()
+            .mapNotNull { it.toHistoryEntry(api) }
+            .drop(offset)
+            .take(count)
+            .toList()
+        toPrettyJson(analyzeHistory(entries, profiles))
+    }
+
+    mcpTool<ReplayHistoryItem>(
+        "Replays a request from proxy HTTP history, optionally overriding headers or body. Supports preview-only mode."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history replay")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entry = historyEntryFromRef(api, config, historyRef, inScopeOnly)
+            ?: return@mcpTool "History item not found for ref: $historyRef"
+
+        var request = entry.request
+        removeHeaders.forEach { header -> request = request.withRemovedHeader(header) }
+        overrideHeaders.forEach { (name, value) -> request = request.withHeader(name, value) }
+        if (overrideBody != null) {
+            request = request.withBody(overrideBody)
+        }
+
+        val mode = when (httpVersion.lowercase()) {
+            "http2", "2", "http/2", "http/2.0" -> HttpMode.HTTP_2
+            else -> if (runCatching { request.httpVersion() }.getOrDefault("").contains("2")) HttpMode.HTTP_2 else HttpMode.HTTP_1
+        }
+
+        val preview = mapOf(
+            "historyRef" to historyRef,
+            "httpMode" to mode.name,
+            "request" to request.toString()
+        )
+        if (previewOnly) {
+            return@mcpTool toPrettyJson(preview)
+        }
+
+        val sendAllowed = runBlocking {
+            HttpRequestSecurity.checkHttpRequestPermission(
+                request.httpService().host(),
+                request.httpService().port(),
+                config,
+                request.toString(),
+                api,
+                request.httpService().secure(),
+                runCatching { request.path() }.getOrNull()
+            )
+        }
+        if (!sendAllowed) {
+            return@mcpTool "Send HTTP request denied by Burp Suite"
+        }
+
+        api.logging().logToOutput("MCP active replay: $historyRef")
+        val response = if (mode == HttpMode.HTTP_2) api.http().sendRequest(request, HttpMode.HTTP_2) else api.http().sendRequest(request)
+        response?.toString() ?: "<no response>"
+    }
+
+    mcpTool<GenerateVerificationRequests>(
+        "Generates verification requests for a specific history item and check type without sending them."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history verification planning")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entry = historyEntryFromRef(api, config, historyRef, inScopeOnly)
+            ?: return@mcpTool "History item not found for ref: $historyRef"
+        toPrettyJson(createVerificationPlan(entry, checkType, payloadValue))
+    }
+
+    mcpTool<RunVerificationCheck>(
+        "Runs a small set of verification requests derived from a history item and returns differential observations."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history verification")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entry = historyEntryFromRef(api, config, historyRef, inScopeOnly)
+            ?: return@mcpTool "History item not found for ref: $historyRef"
+        val variants = generateVerificationVariants(entry, checkType, payloadValue)
+        if (variants.isEmpty()) {
+            return@mcpTool "No verification variants were generated for check type: $checkType"
+        }
+
+        api.logging().logToOutput("MCP active verification: $checkType for $historyRef")
+        toPrettyJson(
+            executeVerificationPlan(
+                api = api,
+                config = config,
+                entry = entry,
+                checkType = checkType.lowercase(),
+                variants = variants,
+                safeMode = safeMode,
+                maxRequests = maxRequests,
+                previewOnly = previewOnly
+            )
+        )
+    }
+
+    mcpTool<ExportFindingBundle>(
+        "Exports the evidence bundle for a passive finding, including supporting requests and suggested verification requests."
+    ) {
+        val allowed = runBlocking {
+            checkDataAccessOrDeny(DataAccessType.HTTP_HISTORY, config, api, "HTTP history finding export")
+        }
+        if (!allowed) {
+            return@mcpTool "HTTP history access denied by Burp Suite"
+        }
+
+        val entries = getFilteredHistory(api, config, inScopeOnly)
+            .asSequence()
+            .mapNotNull { it.toHistoryEntry(api) }
+            .drop(offset)
+            .take(count)
+            .toList()
+        val analysis = analyzeHistory(entries, profiles)
+        val finding = analysis.findings.firstOrNull { it.findingId == findingId }
+            ?: return@mcpTool "Finding not found for id: $findingId"
+        toPrettyJson(buildFindingBundle(finding, entries))
     }
 
     mcpPaginatedTool<GetOrganizerItems>("Displays items within the Organizer tab") {
@@ -518,6 +725,61 @@ data class GetProxyHttpHistory(override val count: Int, override val offset: Int
 
 @Serializable
 data class GetProxyHttpHistoryRegex(val regex: String, override val count: Int, override val offset: Int) : Paginated
+
+@Serializable
+data class SummarizeHttpHistory(
+    override val count: Int,
+    override val offset: Int,
+    val inScopeOnly: Boolean = true,
+    val groupByRoute: Boolean = true
+) : Paginated
+
+@Serializable
+data class AnalyzeHttpHistory(
+    override val count: Int,
+    override val offset: Int,
+    val inScopeOnly: Boolean = true,
+    val profiles: List<String> = emptyList()
+) : Paginated
+
+@Serializable
+data class ReplayHistoryItem(
+    val historyRef: String,
+    val httpVersion: String = "preserve",
+    val overrideHeaders: Map<String, String> = emptyMap(),
+    val removeHeaders: List<String> = emptyList(),
+    val overrideBody: String? = null,
+    val previewOnly: Boolean = false,
+    val inScopeOnly: Boolean = true
+)
+
+@Serializable
+data class GenerateVerificationRequests(
+    val historyRef: String,
+    val checkType: String,
+    val payloadValue: String? = null,
+    val inScopeOnly: Boolean = true
+)
+
+@Serializable
+data class RunVerificationCheck(
+    val historyRef: String,
+    val checkType: String,
+    val payloadValue: String? = null,
+    val maxRequests: Int = 4,
+    val safeMode: Boolean = true,
+    val previewOnly: Boolean = false,
+    val inScopeOnly: Boolean = true
+)
+
+@Serializable
+data class ExportFindingBundle(
+    val findingId: String,
+    override val count: Int = 200,
+    override val offset: Int = 0,
+    val inScopeOnly: Boolean = true,
+    val profiles: List<String> = emptyList()
+) : Paginated
 
 @Serializable
 data class GetOrganizerItems(override val count: Int, override val offset: Int) : Paginated

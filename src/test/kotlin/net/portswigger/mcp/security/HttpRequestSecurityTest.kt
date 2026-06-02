@@ -150,6 +150,44 @@ class HttpRequestSecurityTest {
     }
 
     @Test
+    fun `checkHttpRequestPermission should allow approved url prefix only for matching path and scheme`() {
+        config.addAutoApproveTarget("https://example.com/api/v1")
+
+        coEvery { mockApprovalHandler.requestApproval("example.com", 443, config, any(), any()) } returns false
+        coEvery { mockApprovalHandler.requestApproval("example.com", 80, config, any(), any()) } returns false
+
+        runBlocking {
+            assertTrue(
+                HttpRequestSecurity.checkHttpRequestPermission(
+                    "example.com",
+                    443,
+                    config,
+                    usesHttps = true,
+                    requestPath = "/api/v1/users"
+                )
+            )
+            assertFalse(
+                HttpRequestSecurity.checkHttpRequestPermission(
+                    "example.com",
+                    443,
+                    config,
+                    usesHttps = true,
+                    requestPath = "/api/v2/users"
+                )
+            )
+            assertFalse(
+                HttpRequestSecurity.checkHttpRequestPermission(
+                    "example.com",
+                    80,
+                    config,
+                    usesHttps = false,
+                    requestPath = "/api/v1/users"
+                )
+            )
+        }
+    }
+
+    @Test
     fun `checkHttpRequestPermission should handle empty auto-approve list`() {
         coEvery { mockApprovalHandler.requestApproval("example.com", 80, config) } returns false
 

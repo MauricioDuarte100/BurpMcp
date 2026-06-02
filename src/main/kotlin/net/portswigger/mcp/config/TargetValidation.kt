@@ -1,6 +1,7 @@
 package net.portswigger.mcp.config
 
 import java.net.InetAddress
+import java.net.URI
 
 private const val MAX_TARGET_LENGTH = 255
 
@@ -15,6 +16,7 @@ object TargetValidation {
      * - Hostnames with ports: example.com:8080, localhost:3000
      * - IPv6 with ports: [::1]:8080
      * - Wildcards: *.example.com, *.api.com
+     * - URL prefixes: https://example.com/api, http://localhost:8080/admin
      *
      * @param target The target string to validate
      * @return true if the target is valid, false otherwise
@@ -23,6 +25,18 @@ object TargetValidation {
         if (target.isBlank() || target.length > MAX_TARGET_LENGTH) return false
 
         if (target.contains(',') || target.any { it.isWhitespace() }) return false
+
+        if (target.startsWith("http://") || target.startsWith("https://")) {
+            return try {
+                val uri = URI(target)
+                val scheme = uri.scheme?.lowercase()
+                scheme in setOf("http", "https") &&
+                    !uri.host.isNullOrBlank() &&
+                    (uri.port == -1 || uri.port in 1..65535)
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         if (target.startsWith("[") && target.contains("]:")) {
             val portPart = target.substringAfterLast(":")

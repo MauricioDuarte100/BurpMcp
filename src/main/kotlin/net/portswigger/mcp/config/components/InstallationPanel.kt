@@ -128,7 +128,7 @@ class InstallationPanel(
             add(
                 Anchor(
                     text = "Manual install steps",
-                    url = "https://github.com/PortSwigger/mcp-server?tab=readme-ov-file#manual-installations"
+                    url = "https://github.com/MauricioDuarte100/BurpMcp#manual-installation"
                 )
             )
         }

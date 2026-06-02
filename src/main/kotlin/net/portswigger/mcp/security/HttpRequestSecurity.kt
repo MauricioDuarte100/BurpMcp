@@ -3,6 +3,7 @@ package net.portswigger.mcp.security
 import burp.api.montoya.MontoyaApi
 import net.portswigger.mcp.config.Dialogs
 import net.portswigger.mcp.config.McpConfig
+import java.net.URI
 import javax.swing.SwingUtilities
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -64,13 +65,38 @@ object HttpRequestSecurity {
 
     var approvalHandler: UserApprovalHandler = SwingUserApprovalHandler()
 
-    private fun isAutoApproved(hostname: String, port: Int, config: McpConfig): Boolean {
+    private fun isAutoApproved(
+        hostname: String,
+        port: Int,
+        config: McpConfig,
+        usesHttps: Boolean? = null,
+        requestPath: String? = null
+    ): Boolean {
         val target = "$hostname:$port"
         val hostOnly = hostname
         val targets = config.getAutoApproveTargetsList()
 
         return targets.any { approved ->
             when {
+                approved.startsWith("http://", ignoreCase = true) || approved.startsWith("https://", ignoreCase = true) -> {
+                    val approvedUri = runCatching { URI(approved) }.getOrNull() ?: return@any false
+                    if (!approvedUri.host.equals(hostname, ignoreCase = true)) return@any false
+
+                    val expectedScheme = if (usesHttps == true) "https" else "http"
+                    if (!approvedUri.scheme.equals(expectedScheme, ignoreCase = true)) return@any false
+
+                    val approvedPort = when {
+                        approvedUri.port != -1 -> approvedUri.port
+                        approvedUri.scheme.equals("https", ignoreCase = true) -> 443
+                        else -> 80
+                    }
+                    if (approvedPort != port) return@any false
+
+                    val prefix = approvedUri.path.orEmpty().ifBlank { "/" }
+                    val candidatePath = requestPath.orEmpty().ifBlank { "/" }
+                    candidatePath.startsWith(prefix)
+                }
+
                 approved.equals(target, ignoreCase = true) -> true
 
                 approved.equals(hostOnly, ignoreCase = true) -> true
@@ -105,13 +131,19 @@ object HttpRequestSecurity {
     }
 
     suspend fun checkHttpRequestPermission(
-        hostname: String, port: Int, config: McpConfig, requestContent: String? = null, api: MontoyaApi? = null
+        hostname: String,
+        port: Int,
+        config: McpConfig,
+        requestContent: String? = null,
+        api: MontoyaApi? = null,
+        usesHttps: Boolean? = null,
+        requestPath: String? = null
     ): Boolean {
         if (!config.requireHttpRequestApproval) {
             return true
         }
 
-        if (isAutoApproved(hostname, port, config)) {
+        if (isAutoApproved(hostname, port, config, usesHttps, requestPath)) {
             return true
         }
 

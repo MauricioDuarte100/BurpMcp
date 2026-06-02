@@ -59,6 +59,7 @@ class ToolsKtTest {
             every { getBoolean("configEditingTooling") } returns true
             every { getBoolean("requireHttpRequestApproval") } returns false
             every { getBoolean("requireDataAccessApproval") } returns false
+            every { getBoolean("onlyReturnInScopeHistory") } returns true
             every { getBoolean("_alwaysAllowHttpHistory") } returns false
             every { getBoolean("_alwaysAllowWebSocketHistory") } returns false
             every { getBoolean("_alwaysAllowOrganizer") } returns false
@@ -741,9 +742,19 @@ class ToolsKtTest {
                 mockk<ProxyHttpRequestResponse>(),
                 mockk<ProxyHttpRequestResponse>()
             )
+            val request1 = mockk<HttpRequest>()
+            val request2 = mockk<HttpRequest>()
+            val request3 = mockk<HttpRequest>()
             
             every { api.proxy() } returns proxy
             every { proxy.history() } returns proxyHistory
+            every { proxyHistory[0].request() } returns request1
+            every { proxyHistory[1].request() } returns request2
+            every { proxyHistory[2].request() } returns request3
+            every { request1.url() } returns "https://example.com/item1"
+            every { request2.url() } returns "https://example.com/item2"
+            every { request3.url() } returns "https://example.com/item3"
+            every { api.scope().isInScope(any()) } returns true
             
             mockkStatic("net.portswigger.mcp.schema.SerializationKt")
             
@@ -773,9 +784,9 @@ class ToolsKtTest {
                 
                 delay(100)
                 val text1 = result1.expectTextContent()
-                assertTrue(text1.contains("GET /item1"))
-                assertTrue(text1.contains("GET /item2"))
-                assertFalse(text1.contains("GET /item3"))
+                assertTrue(text1.contains("GET /item1"), text1)
+                assertTrue(text1.contains("GET /item2"), text1)
+                assertFalse(text1.contains("GET /item3"), text1)
                 
                 val result2 = client.callTool(
                     "get_proxy_http_history", mapOf(
@@ -786,7 +797,7 @@ class ToolsKtTest {
                 
                 delay(100)
                 val text2 = result2.expectTextContent()
-                assertTrue(text2.contains("GET /item3"))
+                assertTrue(text2.contains("GET /item3"), text2)
                 
                 val result3 = client.callTool(
                     "get_proxy_http_history", mapOf(

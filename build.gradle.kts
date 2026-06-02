@@ -96,6 +96,7 @@ tasks {
     }
 
     shadowJar {
+        archiveBaseName.set("BurpMcp")
         archiveClassifier.set("")
         mergeServiceFiles()
 
@@ -104,7 +105,7 @@ tasks {
                 mapOf(
                     "Implementation-Title" to project.name,
                     "Implementation-Version" to project.version,
-                    "Implementation-Vendor" to "PortSwigger",
+                    "Implementation-Vendor" to "Mauricio Duarte",
                     "Built-By" to System.getProperty("user.name"),
                     "Built-Date" to Instant.now().toString(),
                     "Built-JDK" to "${System.getProperty("java.version")} (${System.getProperty("java.vendor")} ${
